@@ -1123,7 +1123,7 @@
                         
                         <div style="margin-bottom: 1.5rem;">
                             <h5 style="color: #fb024c; margin-bottom: 0.5rem;">How do I deposit funds?</h5>
-                            <p style="color: #ccc;">Click the "Deposit" button in your dashboard, enter the amount in your local currency, then send USDT to the wallet address shown for your chosen network (Tron TRC20, BNB Smart Chain BEP20, or Ethereum ERC20).</p>
+                            <p style="color: #ccc;">Click the "Deposit" button in your dashboard and choose a method: <strong>Instant Top-Up</strong> lets you pay by card, mobile money or bank via a secure checkout, or choose <strong>Crypto</strong> to send USDT to the wallet address shown for your chosen network (Tron TRC20, BNB Smart Chain BEP20, or Ethereum ERC20).</p>
                         </div>
                         
                         <div style="margin-bottom: 1.5rem;">
@@ -1463,43 +1463,7 @@
                 <div id="deposit-error" class="error-message" style="display: none;"></div>
                 <div id="deposit-success" class="success-message" style="display: none;"></div>
 
-                <h4 style="margin-bottom: 0.5rem; color: #30fcbe;">🪙 Deposit with Crypto</h4>
-                <p style="color: #ccc; margin-bottom: 1.5rem; font-size: 0.95rem;">
-                    Fund your account with USDT — fast, secure and available worldwide. Enter the amount in your local
-                    currency and pick a network.
-                </p>
-
-                <form id="deposit-form" onsubmit="handleDeposit(event)">
-                    <div class="form-group">
-                        <label for="deposit-amount">Amount (<span id="deposit-currency-code">...</span>)</label>
-                        <input type="number" id="deposit-amount" class="form-control" min="1" max="99999999" step="any"
-                            required>
-                        <small style="color: #888;">Minimum: <span id="deposit-min-formatted">...</span>,
-                            Maximum: <span id="deposit-max-formatted">...</span></small>
-                    </div>
-                    <div style="display: flex; gap: 0.75rem; margin-top: 15px; align-items: stretch;">
-                        <button type="submit" class="btn btn-primary"
-                            style="flex: 1; padding: 14px 24px; font-size: 15px;">
-                            <i class="fas fa-coins"></i> CONTINUE TO DEPOSIT
-                        </button>
-                    </div>
-
-                    <div
-                        style="margin-top: 1.5rem; padding: 1.25rem; background: rgba(48, 252, 190, 0.08); border: 1px solid rgba(48, 252, 190, 0.2); border-radius: 12px;">
-                        <h5 style="color: #30fcbe; margin-bottom: 0.75rem; font-size: 1rem;">
-                            <i class="fas fa-info-circle"></i> Supported Networks (USDT)
-                        </h5>
-                        <ul style="color: #ccc; font-size: 0.9rem; padding-left: 1.5rem; margin: 0;">
-                            <li>🔴 Tron (TRC20) — lowest fees, recommended</li>
-                            <li>🟡 BNB Smart Chain (BEP20)</li>
-                            <li>🔵 Ethereum (ERC20)</li>
-                            <li>⚡ Credited within 5–30 minutes after verification</li>
-                        </ul>
-                        <p style="color: #999; font-size: 0.85rem; margin-top: 0.75rem; margin-bottom: 0;">
-                            <i class="fas fa-shield-alt"></i> 100% crypto deposits — no banks, no cards, no frozen funds
-                        </p>
-                    </div>
-                </form>
+                <div id="deposit-methods"></div>
             </div>
         </div>
     </div>
@@ -1697,45 +1661,6 @@
                 card.style.position = 'relative';
                 card.appendChild(likesEl);
             });
-        }
-
-        // Deposit Handling with Crypto
-        function handleDeposit(e) {
-            e.preventDefault();
-
-            // Get form values
-            const amount = parseFloat(document.getElementById('deposit-amount').value);
-
-            // Get auth info
-            const token = localStorage.getItem('user_token');
-
-            if (!token) {
-                alert('Please login to deposit.');
-                return;
-            }
-
-            // Get user currency & limits
-            const userData = JSON.parse(localStorage.getItem('userData'));
-            const currency = userData?.currency || 'USD';
-            const limits = getCurrencyLimits(currency);
-            const minDep = (typeof window.dynamicMinDeposit === 'number') ? window.dynamicMinDeposit : limits.min;
-            const maxDep = (typeof window.dynamicMaxDeposit === 'number') ? window.dynamicMaxDeposit : limits.max;
-
-            // Validate amount
-            if (isNaN(amount) || amount < minDep || amount > maxDep) {
-                alert(`Amount must be between ${formatCurrency(minDep, currency)} and ${formatCurrency(maxDep, currency)}`);
-                return;
-            }
-
-            if (typeof window.openCryptoDepositModal !== 'function') {
-                alert('Deposit system not loaded. Please refresh the page.');
-                return;
-            }
-
-            // Close the deposit modal and open the crypto network picker
-            const modal = document.getElementById('deposit-modal');
-            if (modal) modal.style.display = 'none';
-            window.openCryptoDepositModal({ presetAmount: amount });
         }
 
         // Update deposit modal with user's currency (fetches live limits from API)
@@ -2671,6 +2596,7 @@
     <!-- Currency Utils -->
     <script src="js/currency-utils.js"></script>
     <script src="js/crypto-deposit.js"></script>
+    <script src="js/deposit-modal.js"></script>
 </body>
 
 </html>

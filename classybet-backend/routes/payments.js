@@ -3,6 +3,8 @@ const axios = require('axios');
 const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
 const Transaction = require('../models/Transaction');
+const TopupTier = require('../models/TopupTier');
+const ExchangeRateService = require('../services/ExchangeRateService');
 const { authenticateToken } = require('../middleware/auth');
 const { sendTelegramNotification } = require('../utils/telegram');
 const { sendSlackMessage } = require('../utils/slack');
@@ -1276,4 +1278,201 @@ router.get('/flw-deposit-status', authenticateToken, async (req, res) => {
     res.status(500).json({ error: 'Status check failed' });
   }
 });
+// ==================== SELAR TOP-UP ENDPOINTS ====================
+
+// Resolve the price of a top-up tier for a given currency.
+// Returns { amount, currency, payCurrency, payAmount, isUsdFallback } or null when the
+// currency is not priced on the tier AND has no USD exchange rate available.
+const resolveTierPrice = (tier, currency) => {
+  const code = (currency || 'USD').toUpperCase();
+
+  // Prefer an explicit local price configured on the tier
+  const priced = tier.prices instanceof Map ? tier.prices.get(code) : (tier.prices || {})[code];
+  if (priced != null && priced > 0) {
+    return {
+      amount: priced,
+      currency: code,
+      payCurrency: code,
+      payAmount: priced,
+      isUsdFallback: false
+    };
+  }
+
+  // USD fallback via exchange rate
+  const rate = ExchangeRateService.getRate(code);
+  if (!rate) return null;
+  return {
+    amount: Math.round(tier.usdAmount * rate),
+    currency: code,
+    payCurrency: 'USD',
+    payAmount: tier.usdAmount,
+    isUsdFallback: true
+  };
+};
+
+// Get active Selar top-up tiers priced for the user's currency
+router.get('/topup-options', authenticateToken, async (req, res) => {
+  try {
+    const user = await User.findById(req.userId);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const tiers = await TopupTier.find({ active: true }).sort({ sortOrder: 1, usdAmount: 1 });
+
+    const resolved = [];
+    for (const tier of tiers) {
+      const price = resolveTierPrice(tier, user.currency);
+      if (!price) continue; // omit tiers that can't be priced for this currency
+      resolved.push({
+        id: tier._id,
+        label: tier.label,
+        usdAmount: tier.usdAmount,
+        amount: price.amount,
+        currency: price.currency,
+        payCurrency: price.payCurrency,
+        payAmount: price.payAmount,
+        isUsdFallback: price.isUsdFallback
+      });
+    }
+
+    res.json({
+      success: true,
+      currency: user.currency,
+      tiers: resolved
+    });
+  } catch (error) {
+    console.error('Topup options error:', error);
+    res.status(500).json({ error: 'Failed to get top-up options' });
+  }
+});
+
+// Declare a Selar top-up (creates pending transaction, returns checkout link)
+router.post('/topup',
+  authenticateToken,
+  [
+    body('tierId').isString().trim().notEmpty().withMessage('tierId is required'),
+    body('withdrawalId').optional({ checkFalsy: true }).isString()
+  ],
+  async (req, res) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ error: 'Validation failed', details: errors.array() });
+      }
+
+      const { tierId, withdrawalId } = req.body;
+      const user = await User.findById(req.userId);
+      if (!user) return res.status(404).json({ error: 'User not found' });
+
+      let tier = null;
+      try {
+        tier = await TopupTier.findById(tierId);
+      } catch (e) {
+        tier = null;
+      }
+      if (!tier) {
+        return res.status(404).json({ error: 'Top-up tier not found' });
+      }
+      if (!tier.active) {
+        return res.status(400).json({ error: 'Top-up tier is not active' });
+      }
+
+      // Resolve price in the user's currency (local price or USD fallback)
+      const price = resolveTierPrice(tier, user.currency);
+      if (!price) {
+        return res.status(400).json({ error: 'Currency not supported for this tier' });
+      }
+      const resolvedAmount = price.amount;
+
+      // Verify withdrawalId belongs to user and is a pending withdrawal (activation fee path)
+      if (withdrawalId) {
+        const withdrawal = await Transaction.findOne({ _id: withdrawalId, user: user._id, type: 'withdrawal', status: 'pending' });
+        if (!withdrawal) {
+          return res.status(400).json({ error: 'Invalid withdrawal reference' });
+        }
+      }
+
+      // Create pending transaction (stored in user's local currency)
+      const transaction = new Transaction({
+        user: user._id,
+        type: 'deposit',
+        amount: resolvedAmount,
+        currency: user.currency,
+        balanceBefore: user.balance,
+        balanceAfter: user.balance, // updated on confirmation
+        status: 'pending',
+        description: withdrawalId
+          ? `Top-up activation fee of ${formatCurrency(resolvedAmount, user.currency)} via Selar`
+          : `Top-up deposit of ${formatCurrency(resolvedAmount, user.currency)} via Selar`,
+        paymentProvider: 'selar',
+        metadata: {
+          paymentMethod: 'selar',
+          tierId: String(tier._id),
+          tierLabel: tier.label,
+          usdAmount: tier.usdAmount,
+          payCurrency: price.payCurrency,
+          payAmount: price.payAmount,
+          prefilledEmail: user.email || null,
+          withdrawalId: withdrawalId || null,
+          isActivationFee: !!withdrawalId
+        }
+      });
+      await transaction.save();
+
+      // Build Selar checkout URL with prefilled customer details
+      const params = ['add_to_cart=1'];
+      if (user.email) {
+        params.push(`email=${encodeURIComponent(user.email)}`);
+      }
+      params.push(`fullname=${encodeURIComponent(user.username)}`);
+      const separator = tier.link.includes('?') ? '&' : '?';
+      const checkoutUrl = `${tier.link}${separator}${params.join('&')}`;
+
+      const activationNote = withdrawalId ? ` (Activation Fee)` : '';
+
+      // Notify admin via Telegram
+      await sendTelegramNotification(
+        `💳 Selar Top-Up Declared${activationNote}!\n\n` +
+        `User: ${user.username}\n` +
+        `Amount: ${formatCurrency(resolvedAmount, user.currency)}\n` +
+        `Tier: ${tier.label}\n` +
+        `Pay: ${price.payCurrency} ${price.payAmount}\n` +
+        `Email: ${user.email || 'N/A'}\n` +
+        `Reference: ${transaction.reference}\n` +
+        `Time: ${new Date().toLocaleString()}\n\n` +
+        `⚠️ Verify the sale in the Selar dashboard (match by email + amount + time), then confirm here.`
+      );
+
+      // Notify via Slack
+      await sendSlackMessage(
+        process.env.SLACK_WEBHOOK_DEPOSIT_REQUEST,
+        `:credit_card: *Selar Top-Up Declared${activationNote}*\n` +
+        `User: ${user.username}\n` +
+        `Amount: ${formatCurrency(resolvedAmount, user.currency)}\n` +
+        `Tier: ${tier.label}\n` +
+        `Pay: ${price.payCurrency} ${price.payAmount}\n` +
+        `Email: ${user.email || 'N/A'}\n` +
+        `Reference: ${transaction.reference}\n` +
+        `Time: ${new Date().toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' })}\n\n` +
+        `⚠️ Verify the sale in the Selar dashboard (match by email + amount + time), then confirm here.`
+      );
+
+      res.json({
+        success: true,
+        reference: transaction.reference,
+        amount: resolvedAmount,
+        currency: user.currency,
+        payCurrency: price.payCurrency,
+        payAmount: price.payAmount,
+        checkoutUrl
+      });
+
+    } catch (error) {
+      console.error('Selar top-up declaration error:', error);
+      res.status(500).json({ error: 'Failed to declare top-up' });
+    }
+  }
+);
+
 module.exports = router;

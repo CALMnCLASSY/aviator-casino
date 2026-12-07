@@ -615,42 +615,7 @@
                 <div id="deposit-error" class="error-message" style="display: none;"></div>
                 <div id="deposit-success" class="success-message" style="display: none;"></div>
 
-                <h4 style="margin-bottom: 0.5rem; color: #30fcbe;">🪙 Deposit with Crypto</h4>
-                <p style="color: #ccc; margin-bottom: 1.5rem; font-size: 0.95rem;">
-                    Fund your account with USDT — fast, secure and available worldwide. Enter the amount in your local
-                    currency and pick a network.
-                </p>
-
-                <form id="deposit-form" onsubmit="handleDepositSubmit(event)">
-                    <div class="form-group">
-                        <label for="deposit-amount">Amount (<span id="deposit-currency-code">...</span>)</label>
-                        <input type="number" id="deposit-amount" class="form-control" min="0.01" max="99999999" step="any"
-                            required>
-                        <small>Minimum: <span id="deposit-min-formatted">...</span>, Maximum: <span
-                                id="deposit-max-formatted">...</span></small>
-                    </div>
-                    <div style="display: flex; gap: 0.75rem; margin-top: 15px; align-items: stretch;">
-                        <button type="submit" class="btn btn-primary"
-                            style="flex: 1; padding: 14px 24px; font-size: 15px;">
-                            <i class="fas fa-coins"></i> CONTINUE TO DEPOSIT
-                        </button>
-                    </div>
-                    <div
-                        style="margin-top: 1.5rem; padding: 1.25rem; background: rgba(48, 252, 190, 0.08); border: 1px solid rgba(48, 252, 190, 0.2); border-radius: 12px;">
-                        <h5 style="color: #30fcbe; margin-bottom: 0.75rem; font-size: 1rem;">
-                            <i class="fas fa-info-circle"></i> Supported Networks (USDT)
-                        </h5>
-                        <ul style="color: #ccc; font-size: 0.9rem; padding-left: 1.5rem; margin: 0;">
-                            <li>🔴 Tron (TRC20) — lowest fees, recommended</li>
-                            <li>🟡 BNB Smart Chain (BEP20)</li>
-                            <li>🔵 Ethereum (ERC20)</li>
-                            <li>⚡ Credited within 5–30 minutes after verification</li>
-                        </ul>
-                        <p style="color: #999; font-size: 0.85rem; margin-top: 0.75rem; margin-bottom: 0;">
-                            <i class="fas fa-shield-alt"></i> 100% crypto deposits — no banks, no cards, no frozen funds
-                        </p>
-                    </div>
-                </form>
+                <div id="deposit-methods"></div>
             </div>
         </div>
     </div>
@@ -1319,6 +1284,7 @@
     <script src="./gameSocket.js?v=2.5"></script>
     <script src="./script.js?v=2.5"></script>
     <script src="./js/crypto-deposit.js"></script>
+    <script src="./js/deposit-modal.js"></script>
     <script>
         // Update deposit modal with user's currency (fetches live limits from API)
         async function updateDepositModalCurrency() {
@@ -1382,49 +1348,6 @@
                 });
             });
             observer.observe(depositModal, { attributes: true });
-        }
-
-        // Deposit form handler — opens crypto network picker
-        function handleDepositSubmit(event) {
-            event.preventDefault();
-            const amount = document.getElementById('deposit-amount').value;
-
-            // Hide any previous errors/success messages
-            const errorEl = document.getElementById('deposit-error');
-            const successEl = document.getElementById('deposit-success');
-            if (errorEl) errorEl.style.display = 'none';
-            if (successEl) successEl.style.display = 'none';
-
-            // Use dynamic limits fetched from API (set by updateDepositModalCurrency)
-            const minDep = window.dynamicMinDeposit || 5;
-            const maxDep = window.dynamicMaxDeposit || 10000;
-
-            // Validate amount
-            if (!amount || parseFloat(amount) < minDep) {
-                if (errorEl) {
-                    errorEl.textContent = `Please enter a valid amount (minimum ${minDep})`;
-                    errorEl.style.display = 'block';
-                }
-                return;
-            }
-            if (parseFloat(amount) > maxDep) {
-                if (errorEl) {
-                    errorEl.textContent = `Maximum deposit is ${maxDep.toLocaleString()}`;
-                    errorEl.style.display = 'block';
-                }
-                return;
-            }
-
-            // Open crypto deposit modal
-            if (typeof window.openCryptoDepositModal === 'function') {
-                closeDepositModal();
-                window.openCryptoDepositModal({ presetAmount: parseFloat(amount) });
-            } else {
-                if (errorEl) {
-                    errorEl.textContent = 'Deposit system not loaded. Please refresh the page.';
-                    errorEl.style.display = 'block';
-                }
-            }
         }
 
         // Helper to close deposit modal

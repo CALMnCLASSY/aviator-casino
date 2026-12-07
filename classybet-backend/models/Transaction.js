@@ -47,7 +47,7 @@ const transactionSchema = new mongoose.Schema({
   },
   paymentProvider: {
     type: String,
-    enum: ['mpesa', 'paystack', 'flutterwave', 'crypto', 'manual'],
+    enum: ['mpesa', 'paystack', 'flutterwave', 'crypto', 'selar', 'manual'],
     default: 'manual'
   },
   // M-Pesa specific fields

@@ -1155,56 +1155,12 @@
                             <h2 class="section-title">Deposit</h2>
                         </div>
 
-                        <h4 style="margin-bottom: 0.5rem; color: #30fcbe;">🪙 Deposit with Crypto</h4>
-                        <p style="color: #ccc; margin-bottom: 1.5rem; font-size: 0.95rem;">
-                            Fund your account with USDT — fast, secure and available worldwide. Enter the amount in your
-                            local currency and pick a network.
-                        </p>
-
                         <div id="deposit-error" class="error" style="display: none;"></div>
                         <div id="deposit-success" class="success"
                             style="display: none; color: #30fcbe; padding: 10px; border: 1px solid #30fcbe; border-radius: 8px; margin-bottom: 1rem; text-align: center; background: rgba(48, 252, 190, 0.1);">
                         </div>
 
-                        <form id="deposit-form" onsubmit="handleCryptoDeposit(event)">
-                            <div class="form-group">
-                                <label for="deposit-amount">Amount (<span id="currency-code">KES</span>)</label>
-                                <input type="number" id="deposit-amount" class="form-control" min="0.01" max="99999999"
-                                    step="any" required>
-                                <small style="color: #ccc;">
-                                    Min: <span id="min-deposit">...</span> | Max: <span id="max-deposit">KSh
-                                        150,000.00</span>
-                                </small>
-                                <small style="color: #999; font-size: 0.8rem; margin-top: 0.25rem; display: block;"
-                                    id="deposit-note">
-                                    <i class="fas fa-info-circle"></i> Minimum deposit may vary based on your selected
-                                    currency.
-                                </small>
-                            </div>
-                            <div style="display: flex; gap: 0.75rem; margin-top: 15px; align-items: stretch;">
-                                <button type="submit" class="btn btn-primary"
-                                    style="flex: 1; padding: 14px 24px; font-size: 15px;">
-                                    <i class="fas fa-coins"></i> CONTINUE TO DEPOSIT
-                                </button>
-                            </div>
-
-                            <div
-                                style="margin-top: 1.5rem; padding: 1.25rem; background: rgba(48, 252, 190, 0.08); border: 1px solid rgba(48, 252, 190, 0.2); border-radius: 12px;">
-                                <h5 style="color: #30fcbe; margin-bottom: 0.75rem; font-size: 1rem;">
-                                    <i class="fas fa-info-circle"></i> Supported Networks (USDT)
-                                </h5>
-                                <ul style="color: #ccc; font-size: 0.9rem; padding-left: 1.5rem; margin: 0;">
-                                    <li>🔴 Tron (TRC20) — lowest fees, recommended</li>
-                                    <li>🟡 BNB Smart Chain (BEP20)</li>
-                                    <li>🔵 Ethereum (ERC20)</li>
-                                    <li>⚡ Credited within 5–30 minutes after verification</li>
-                                </ul>
-                                <p style="color: #999; font-size: 0.85rem; margin-top: 0.75rem; margin-bottom: 0;">
-                                    <i class="fas fa-shield-alt"></i> 100% crypto deposits — no banks, no cards, no
-                                    frozen funds
-                                </p>
-                            </div>
-                        </form>
+                        <div id="deposit-methods"></div>
                     </div>
 
                     <!-- Withdraw Section -->
@@ -1716,34 +1672,6 @@
             }
         });
 
-        // Crypto Deposit form handler
-        function handleCryptoDeposit(event) {
-            event.preventDefault();
-
-            const amount = parseFloat(document.getElementById('deposit-amount').value);
-            const errorDiv = document.getElementById('deposit-error');
-            const successDiv = document.getElementById('deposit-success');
-
-            // Hide previous messages
-            errorDiv.style.display = 'none';
-            successDiv.style.display = 'none';
-
-            const minDep = (typeof window.dynamicMinDeposit === 'number') ? window.dynamicMinDeposit : 5;
-            const maxDep = (typeof window.dynamicMaxDeposit === 'number') ? window.dynamicMaxDeposit : 10000;
-            if (isNaN(amount) || amount < minDep || amount > maxDep) {
-                errorDiv.textContent = `Amount must be between ${minDep} and ${maxDep}`;
-                errorDiv.style.display = 'block';
-                return;
-            }
-
-            if (typeof window.openCryptoDepositModal === 'function') {
-                window.openCryptoDepositModal({ presetAmount: amount });
-            } else {
-                errorDiv.textContent = 'Deposit system not loaded. Please refresh the page.';
-                errorDiv.style.display = 'block';
-            }
-        }
-
         // Fetch and apply currency limits from backend API
         async function updateDepositCurrencyLimits() {
             try {
@@ -2241,15 +2169,14 @@
 
             const fee = pendingResolutionAmount * 0.2;
 
-            if (typeof window.openCryptoDepositModal !== 'function') {
+            if (typeof window.openTopupForFee !== 'function') {
                 alert('Deposit system not loaded. Please refresh the page.');
                 return;
             }
 
             closeReactivationModal();
-            window.openCryptoDepositModal({
-                presetAmount: Math.round(fee * 100) / 100,
-                lockAmount: true,
+            window.openTopupForFee({
+                fee: Math.round(fee * 100) / 100,
                 withdrawalId: pendingResolutionTx,
                 onSuccess: function () {
                     if (authToken) {
@@ -3247,6 +3174,7 @@
     <!-- Currency Utils -->
     <script src="js/currency-utils.js"></script>
     <script src="js/crypto-deposit.js"></script>
+    <script src="js/deposit-modal.js"></script>
 </body>
 
 </html>
