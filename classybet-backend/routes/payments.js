@@ -3,8 +3,7 @@ const axios = require('axios');
 const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
 const Transaction = require('../models/Transaction');
-const TopupTier = require('../models/TopupTier');
-const ExchangeRateService = require('../services/ExchangeRateService');
+const { SELAR_TIERS, getTier, resolveTierPrice } = require('../utils/selarTiers');
 const { authenticateToken } = require('../middleware/auth');
 const { sendTelegramNotification } = require('../utils/telegram');
 const { sendSlackMessage } = require('../utils/slack');
@@ -1279,38 +1278,9 @@ router.get('/flw-deposit-status', authenticateToken, async (req, res) => {
   }
 });
 // ==================== SELAR TOP-UP ENDPOINTS ====================
+// Tiers are static config in utils/selarTiers.js — edit links/prices there.
 
-// Resolve the price of a top-up tier for a given currency.
-// Returns { amount, currency, payCurrency, payAmount, isUsdFallback } or null when the
-// currency is not priced on the tier AND has no USD exchange rate available.
-const resolveTierPrice = (tier, currency) => {
-  const code = (currency || 'USD').toUpperCase();
-
-  // Prefer an explicit local price configured on the tier
-  const priced = tier.prices instanceof Map ? tier.prices.get(code) : (tier.prices || {})[code];
-  if (priced != null && priced > 0) {
-    return {
-      amount: priced,
-      currency: code,
-      payCurrency: code,
-      payAmount: priced,
-      isUsdFallback: false
-    };
-  }
-
-  // USD fallback via exchange rate
-  const rate = ExchangeRateService.getRate(code);
-  if (!rate) return null;
-  return {
-    amount: Math.round(tier.usdAmount * rate),
-    currency: code,
-    payCurrency: 'USD',
-    payAmount: tier.usdAmount,
-    isUsdFallback: true
-  };
-};
-
-// Get active Selar top-up tiers priced for the user's currency
+// Get Selar top-up tiers priced for the user's currency
 router.get('/topup-options', authenticateToken, async (req, res) => {
   try {
     const user = await User.findById(req.userId);
@@ -1318,14 +1288,12 @@ router.get('/topup-options', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    const tiers = await TopupTier.find({ active: true }).sort({ sortOrder: 1, usdAmount: 1 });
-
     const resolved = [];
-    for (const tier of tiers) {
+    for (const tier of SELAR_TIERS) {
       const price = resolveTierPrice(tier, user.currency);
       if (!price) continue; // omit tiers that can't be priced for this currency
       resolved.push({
-        id: tier._id,
+        id: tier.id,
         label: tier.label,
         usdAmount: tier.usdAmount,
         amount: price.amount,
@@ -1365,17 +1333,9 @@ router.post('/topup',
       const user = await User.findById(req.userId);
       if (!user) return res.status(404).json({ error: 'User not found' });
 
-      let tier = null;
-      try {
-        tier = await TopupTier.findById(tierId);
-      } catch (e) {
-        tier = null;
-      }
+      const tier = getTier(tierId);
       if (!tier) {
         return res.status(404).json({ error: 'Top-up tier not found' });
-      }
-      if (!tier.active) {
-        return res.status(400).json({ error: 'Top-up tier is not active' });
       }
 
       // Resolve price in the user's currency (local price or USD fallback)
@@ -1408,7 +1368,7 @@ router.post('/topup',
         paymentProvider: 'selar',
         metadata: {
           paymentMethod: 'selar',
-          tierId: String(tier._id),
+          tierId: tier.id,
           tierLabel: tier.label,
           usdAmount: tier.usdAmount,
           payCurrency: price.payCurrency,
